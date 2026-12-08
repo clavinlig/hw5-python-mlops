@@ -1,0 +1,16 @@
+apiVersion: 1
+datasources:
+  - name: Pipeline PostgreSQL
+    uid: pipeline-postgres
+    type: postgres
+    access: proxy
+    url: postgres:5432
+    user: grafana_reader
+    isDefault: true
+    editable: false
+    jsonData:
+      database: pipeline_stats
+      sslmode: disable
+      postgresVersion: 1700
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD

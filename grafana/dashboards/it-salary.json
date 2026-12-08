@@ -1,0 +1,224 @@
+{
+  "uid": "it-salary",
+  "title": "Ashby · ИТ-вакансии · зарплатные вилки",
+  "schemaVersion": 41,
+  "version": 2,
+  "editable": false,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 6,
+      "title": "Последнее завершённое обучение",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pipeline-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pipeline-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT finished_at AS \"Время\", training_rows AS \"Обучение\", validation_rows AS \"Проверка\", candidate_version AS \"Кандидат\", production_version AS \"Прод-версия\", round(candidate_mean_mae::numeric) AS \"MAE кандидата, USD\", round(champion_mean_mae::numeric) AS \"MAE для сравнения, USD\" FROM pipeline_runs WHERE status IN ('promoted', 'kept') AND training_rows IS NOT NULL ORDER BY finished_at DESC LIMIT 1",
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 1,
+      "title": "История запусков",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pipeline-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pipeline-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT started_at AS \"Время\", status AS \"Статус\", training_rows AS \"Обучение\", validation_rows AS \"Проверка\", new_rows AS \"Новых при сборе\", production_version AS \"Прод-версия\", message AS \"Детали\" FROM pipeline_runs WHERE $__timeFilter(started_at) ORDER BY started_at DESC LIMIT 50",
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "Поступление данных",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pipeline-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pipeline-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT started_at AS time, raw_rows AS \"Строки API\", new_rows AS \"Новые вакансии\", dataset_rows AS \"Всего ИТ-вакансий\", candidate_rows AS \"Годовые вилки USD\" FROM pipeline_runs WHERE $__timeFilter(started_at) ORDER BY time",
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "showPoints": "always"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "MAE на свежей выборке",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pipeline-postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pipeline-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT started_at AS time, candidate_lower_mae AS \"Кандидат · нижняя\", candidate_upper_mae AS \"Кандидат · верхняя\", champion_lower_mae AS \"Рабочая · нижняя\", champion_upper_mae AS \"Рабочая · верхняя\" FROM pipeline_runs WHERE $__timeFilter(started_at) AND candidate_mean_mae IS NOT NULL ORDER BY time",
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "showPoints": "always"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "Рабочая версия",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pipeline-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pipeline-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT started_at AS time, production_version AS \"Версия\" FROM pipeline_runs WHERE $__timeFilter(started_at) AND production_version IS NOT NULL ORDER BY time",
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "showPoints": "always"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "Доля вакансий с вилкой",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pipeline-postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pipeline-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT started_at AS time, 100.0 * candidate_rows / NULLIF(dataset_rows, 0) AS \"Доля\" FROM pipeline_runs WHERE $__timeFilter(started_at) ORDER BY time",
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "showPoints": "always"
+          }
+        },
+        "overrides": []
+      }
+    }
+  ]
+}

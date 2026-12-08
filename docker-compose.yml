@@ -1,0 +1,133 @@
+name: ashby-mlops
+
+x-app: &app
+  build:
+    context: .
+    args:
+      AIRFLOW_IMAGE_NAME: ${AIRFLOW_IMAGE_NAME:-apache/airflow:3.4.0-python3.12}
+x-postgres-env: &postgres-env
+  POSTGRES_USER: ${POSTGRES_USER:-mlops}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mlops-local}
+x-mlflow-env: &mlflow-env
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      <<: *postgres-env
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  postgres-setup:
+    image: postgres:17-alpine
+    entrypoint: ["/bin/sh", "/setup/postgres-init.sh"]
+    environment:
+      <<: *postgres-env
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana-db-local}
+    volumes:
+      - ./docker/postgres-init.sh:/setup/postgres-init.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  stats-init:
+    <<: *app
+    entrypoint: ["/opt/mlops/.venv/bin/python", "-m", "src.pipeline", "init-db"]
+    environment:
+      <<: [*postgres-env, *mlflow-env]
+    depends_on:
+      postgres-setup:
+        condition: service_completed_successfully
+
+  mlflow:
+    <<: *app
+    entrypoint: ["/opt/mlops/.venv/bin/python", "docker/db_url.py", "mlflow"]
+    environment:
+      <<: [*postgres-env, *mlflow-env]
+    ports:
+      - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
+    volumes:
+      - mlflow-artifacts:/var/lib/mlflow
+    depends_on:
+      postgres-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/opt/mlops/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  airflow:
+    <<: *app
+    command: ["standalone"]
+    environment:
+      <<: [*postgres-env, *mlflow-env]
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: /opt/mlops/.venv/bin/python /opt/mlops/docker/db_url.py airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      AIRFLOW__CORE__PARALLELISM: "4"
+      ASHBY_BOARDS: ${ASHBY_BOARDS:-openai,ramp,notion,linear,plaid,harvey,replit,vanta}
+      PIPELINE_DATA_DIR: /var/lib/mlops
+      PIPELINE_MIN_TRAIN: ${PIPELINE_MIN_TRAIN:-40}
+      PIPELINE_MIN_FRESH: ${PIPELINE_MIN_FRESH:-5}
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-8080}:8080"
+    volumes:
+      - pipeline-data:/var/lib/mlops
+      - airflow-logs:/opt/airflow/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      stats-init:
+        condition: service_completed_successfully
+      mlflow:
+        condition: service_healthy
+    restart: unless-stopped
+
+  api:
+    <<: *app
+    entrypoint: ["/opt/mlops/.venv/bin/python", "-m", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *mlflow-env
+      MODEL_POLL_SECONDS: ${MODEL_POLL_SECONDS:-15}
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-grafana-local}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana-db-local}
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      stats-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  pipeline-data:
+  airflow-logs:
+  mlflow-artifacts:
+  grafana-data:
